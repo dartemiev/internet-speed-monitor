@@ -1,0 +1,28 @@
+listen_address: 0.0.0.0
+listen_port: 9798
+poll_interval_seconds: 5
+speedtest_binary: speedtest
+speedtest_timeout_seconds: 180
+speedtest_extra_args: []
+state_dir: /var/lib/internet-speed-monitor/state
+
+jobs:
+  - name: local-provider
+    interval_seconds: 3600
+    targets:
+      # Leave server_id unset to let Ookla choose the current best local target.
+      - server_name: "Auto-selected local server"
+        region: local
+
+  - name: remote-regions
+    interval_seconds: 43200
+    targets:
+      - server_id: "57176"
+        server_name: "Blue Stream Fiber Miami"
+        region: north-america
+      - server_id: "3065"
+        server_name: "TIM Brasil Rio de Janeiro"
+        region: south-america
+      - server_id: "31180"
+        server_name: "Campana Singapore"
+        region: asia
