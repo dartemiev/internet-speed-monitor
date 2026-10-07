@@ -4,25 +4,23 @@ poll_interval_seconds: 5
 speedtest_binary: speedtest
 speedtest_timeout_seconds: 180
 speedtest_extra_args: []
-state_dir: /var/lib/internet-speed-monitor/state
 
-jobs:
-  - name: local-provider
-    interval_seconds: 3600
-    targets:
-      # Leave server_id unset to let Ookla choose the current best local target.
-      - server_name: "Auto-selected local server"
-        region: local
-
-  - name: remote-regions
-    interval_seconds: 43200
-    targets:
-      - server_id: "57176"
-        server_name: "Blue Stream Fiber Miami"
-        region: north-america
-      - server_id: "3065"
-        server_name: "TIM Brasil Rio de Janeiro"
-        region: south-america
-      - server_id: "31180"
-        server_name: "Campana Singapore"
-        region: asia
+# Small ICMP probes are the primary health signal. One target is rotated per cycle.
+monitoring:
+  probes:
+    interval_seconds: 60
+    jitter_seconds: 15
+    targets: ["1.1.1.1", "8.8.8.8", "9.9.9.9"]
+    count: 3
+    timeout_seconds: 2
+    degraded_after: 3
+    latency_threshold_ms: 150
+    packet_loss_threshold_percent: 20
+  speedtest:
+    scheduled:
+      enabled: true
+      interval_seconds: 21600 # 6 hours
+      jitter_seconds: 1800 # 30 minutes
+    diagnostic:
+      enabled: true
+      cooldown_seconds: 3600 # 1 hour

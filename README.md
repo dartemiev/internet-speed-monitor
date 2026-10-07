@@ -1,135 +1,50 @@
 # Internet Speed Monitor
 
-A small Raspberry Pi Zero 2 W monitor that runs Ookla Speedtest measurements and exposes the results as Prometheus metrics. It supports frequent local measurements, less frequent regional measurements, optional remote telemetry publishing, and the Grafana dashboard used by the project.
+Passive-first Internet health monitoring for small Linux hosts. It exports Prometheus metrics on port `9798` and can push them to VictoriaMetrics.
 
-## Blog post
+## Responsible bandwidth usage
 
-This project was built as part of a deeper experiment with monitoring and debugging my home Internet connection.
+Full throughput tests transfer significant data, so they are not the primary health signal. The monitor rotates small ICMP probes between independent public resolvers, records availability, latency, packet loss and jitter, and only runs an auto-selected local Ookla test periodically or after persistent degradation. Scheduled cross-ocean tests are intentionally not part of the default configuration. Run targeted regional tests manually while troubleshooting if needed.
 
-The full story, design decisions, hardware mistakes, Grafana setup, and the evolution from a temporary debugging script into a permanent device are described here:
+## Default behaviour
 
-**Blog post:** Coming soon
+- One lightweight probe every 60 seconds with up to 15 seconds of random jitter.
+- Probe targets rotate; the default pool is Cloudflare, Google and Quad9 addresses.
+- A local, auto-selected Ookla test every six hours with up to 30 minutes of jitter.
+- Three consecutive degraded probes can trigger one diagnostic test; further automatic tests wait one hour.
+- No regional/cross-ocean speedtest job is configured or run by default.
 
-<!-- TODO: Replace "Coming soon" with the final blog post URL before/after publication. -->
-
-## What it does
-
-The monitor runs Ookla Speedtests from a Raspberry Pi and exports:
-
-- latency reported by Ookla;
-- download and upload throughput;
-- test success/failure;
-- execution duration and measurement timestamps;
-- telemetry publishing health.
-
-The example configuration tests `local`, `north-america`, `south-america`, and `asia`. Local tests run every hour; remote regional tests run every 12 hours; the scheduler polls every 5 seconds. These practical values were selected empirically to balance useful history against Speedtest traffic and Raspberry Pi load. They are configurable, not universal recommendations.
-
-`Ping` means `Ookla Speedtest → ping.latency`. This is not a standalone ICMP collector. The project does not collect ICMP packet loss, gateway latency, DNS latency, HTTP latency, or jitter. Regional tests are outbound `Raspberry Pi → remote Ookla server`, not external probes from a remote region toward the home network.
-
-## How it works
-
-```text
-Ookla Speedtest
-      ↓
-  monitor.py
-      ↓
-Prometheus /metrics ──→ Grafana dashboard JSON
-      ↓
- optional local spool
-      ↓
-telemetry_publish.py
-      ↓
-optional Prometheus/VictoriaMetrics-compatible ingest endpoint
-```
-
-The monitor works locally without a remote telemetry endpoint. When configured, it stores Prometheus snapshots in a bounded local spool and retries failed pushes with exponential backoff.
-
-## Hardware
-
-- Raspberry Pi Zero 2 W.
-- Current Gigabit Ethernet expansion board: [reference link](https://a.aliexpress.com/_EG2bKdo).
-- Optional AZDelivery 1.3 inch OLED display with I2C interface: [reference link](https://amzn.eu/d/0ip5H5zf). The display and custom enclosure are still being finalized and are not included in this repository.
-
-The Pi Zero 2 W has Wi-Fi but no native Ethernet. This project intentionally uses wired Ethernet so Wi-Fi conditions are not another measurement variable.
-
-> [!WARNING]
-> Check the Ethernet board specification. The first board used for this project was limited to 100 Mbps. It worked correctly, but the monitoring device itself could never measure more than 100 Mbps. If your connection is faster than 100 Mbps, use a Gigabit-capable adapter/board. The first board was unsuitable for this use case, not defective.
+`config/config.example.yml` is the public default. `config/config.yml` is the deployment configuration and has been migrated to the same conservative policy. Existing throughput metric names remain available; the old `jobs` configuration is no longer scheduled and should be replaced with `monitoring.speedtest`.
 
 ## Configuration
 
-```bash
-cp config.example.yml config.yml
+```yaml
+monitoring:
+  probes:
+    interval_seconds: 60
+    jitter_seconds: 15
+    targets: ["1.1.1.1", "8.8.8.8", "9.9.9.9"]
+    degraded_after: 3
+    latency_threshold_ms: 150
+    packet_loss_threshold_percent: 20
+  speedtest:
+    scheduled:
+      enabled: true
+      interval_seconds: 21600
+      jitter_seconds: 1800
+    diagnostic:
+      enabled: true
+      cooldown_seconds: 3600
 ```
 
-Change the listener address/port, test intervals, timeout, regions, and fixed Ookla server IDs as needed. Local omits `server_id` and therefore uses automatic Ookla selection. Remote IDs are examples: Ookla servers may change or disappear. Discover current servers with:
-
-```bash
-MONITOR_COMMAND=list-servers SPEEDTEST_BINARY=speedtest CONFIG_PATH=config.yml python3 monitor.py
-```
-
-The monitor accepts configuration through `CONFIG_PATH`; if unset, the code default is `/app/config/config.yml`. The default binary is `speedtest`, overridable with `SPEEDTEST_BINARY` or the YAML `speedtest_binary` key.
-
-Optional telemetry environment variables:
-
-```text
-TELEMETRY_PUSH_URL=https://metrics.example.com/api/v1/import/prometheus
-TELEMETRY_BEARER_TOKEN=YOUR_BEARER_TOKEN
-```
-
-Optional tuning variables include `TELEMETRY_PUSH_TIMEOUT_SECONDS` (15), `TELEMETRY_RETRY_INITIAL_SECONDS` (15), `TELEMETRY_RETRY_MAX_SECONDS` (900), `TELEMETRY_SPOOL_DIR`, and `TELEMETRY_MAX_SPOOL_FILES` (64). Never commit real credentials.
-
-## Running
-
-Required: Python 3 and the Ookla Speedtest CLI.
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-cp config.example.yml config.yml
-CONFIG_PATH=config.yml python monitor.py
-```
-
-Verify the local exporter in another terminal:
-
-```bash
-curl http://127.0.0.1:9798/metrics
-```
-
-The current application does not implement a `--config` command-line argument; use `CONFIG_PATH` as shown above.
+Set `scheduled.enabled: false` to suppress periodic throughput tests. Manual tests remain possible with the installed `speedtest` CLI; they are deliberately outside the automatic scheduler.
 
 ## Metrics
 
-| Metric | Meaning |
-|---|---|
-| `internet_speedtest_ping_ms` | Ookla latency in milliseconds, with target labels. |
-| `internet_speedtest_download_bits_per_second` | Download throughput in bit/s, with target labels. |
-| `internet_speedtest_upload_bits_per_second` | Upload throughput in bit/s, with target labels. |
-| `internet_speedtest_success` | Latest target success, `1` or `0`. |
-| `internet_speedtest_last_run_timestamp_seconds` | Unix timestamp of the latest target attempt. |
-| `internet_speedtest_duration_seconds` | Duration of the latest target attempt. |
-| `internet_speedtest_region_ping_ms` | Regional-label version of Ookla latency. |
-| `internet_speedtest_region_download_bits_per_second` | Regional-label download throughput. |
-| `internet_speedtest_region_upload_bits_per_second` | Regional-label upload throughput. |
-| `internet_speedtest_push_success` | Whether the latest telemetry push succeeded. |
-| `internet_speedtest_push_queue_depth` | Number of queued Prometheus snapshots. |
-| `internet_speedtest_push_failures_total` | Counter of failed push attempts. |
+New primary health metrics are `internet_probe_success`, `internet_probe_latency_seconds`, `internet_probe_packet_loss_ratio`, `internet_probe_jitter_seconds`, and `internet_connection_degraded`. Speedtest activity adds `internet_speedtest_last_timestamp`, `internet_speedtest_trigger_total{reason}`, and `internet_speedtest_skipped_total{reason="cooldown"}`. Existing download/upload/ping regional metric names remain for historical Grafana data.
 
-The code also exports regional success/timestamp/duration, schedule interval, retry timestamp, last push error timestamp, and service start timestamp metrics.
+SNMP WAN counters are intentionally follow-up work: they are useful utilization telemetry but do not measure available Internet capacity and are not coupled to health checks.
 
-## Grafana
+## Deploy
 
-Import [internet-speed-monitor.json](internet-speed-monitor.json) into an existing Grafana installation with a Prometheus-compatible datasource. The dashboard contains Local Download, Local Upload, ping/download/upload history, regional sections, Latest Status, Last Measurements, Successful Targets, and Execution Duration.
-
-This repository does not include Grafana, VictoriaMetrics, Nginx, Alertmanager, or deployment configuration.
-
-## Notes and limitations
-
-- The telemetry spool defaults to 64 files; during a long outage, the oldest snapshots are dropped when the queue is full.
-- Fixed Ookla server IDs are not permanent. Replace them when server discovery shows they are unavailable.
-- Central telemetry is optional; local `/metrics` remains available without it.
-- The display and custom 3D-printed enclosure are being finalized and will be added later.
-
-## License
-
-MIT License. See [LICENSE](LICENSE) for details.
+Copy the example configuration, set telemetry credentials in `.env`, then use `./scripts/deploy.sh` on the target Linux host. The service is continuously running; scheduling is managed in-process, not by cron or a systemd timer.
