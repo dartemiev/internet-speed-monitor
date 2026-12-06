@@ -32,6 +32,7 @@ REGION_DOWNLOAD_BPS = Gauge("internet_speedtest_region_download_bits_per_second"
 REGION_UPLOAD_BPS = Gauge("internet_speedtest_region_upload_bits_per_second", "Measured upload throughput by region.", ["job_name", "region"])
 REGION_PING_MS = Gauge("internet_speedtest_region_ping_ms", "Measured speedtest latency by region.", ["job_name", "region"])
 REGION_SUCCESS = Gauge("internet_speedtest_region_success", "1 when latest speedtest succeeded by region.", ["job_name", "region"])
+IN_PROGRESS = Gauge("internet_speedtest_in_progress", "1 while a throughput test is running.", ["job_name", "region"])
 OOKLA_ACCEPT_ARGS = ["--accept-license", "--accept-gdpr"]
 
 @dataclass(frozen=True)
@@ -102,6 +103,7 @@ class SpeedtestMonitor:
 
     def _run_speedtest(self, reason: str) -> None:
         labels = {"job_name":"local-provider", "server_id":"auto", "server_name":"Auto-selected local server", "region":"local"}
+        IN_PROGRESS.labels(job_name="local-provider", region="local").set(1)
         try:
             completed = subprocess.run([self.speedtest_binary, "-f", "json", *OOKLA_ACCEPT_ARGS, *self.speedtest_extra_args], check=True, capture_output=True, text=True, timeout=self.speedtest_timeout_seconds)
             data = json.loads(completed.stdout); server = data.get("server", {}); labels["server_id"], labels["server_name"] = str(server.get("id", "auto")), str(server.get("name") or labels["server_name"])
@@ -110,7 +112,7 @@ class SpeedtestMonitor:
             region = {"job_name":"local-provider", "region":"local"}; REGION_PING_MS.labels(**region).set(ping); REGION_DOWNLOAD_BPS.labels(**region).set(download); REGION_UPLOAD_BPS.labels(**region).set(upload); REGION_SUCCESS.labels(**region).set(1)
         except Exception as exc:
             SUCCESS.labels(**labels).set(0); REGION_SUCCESS.labels(job_name="local-provider", region="local").set(0); LOGGER.error("speedtest failed reason=%s error=%s", reason, exc)
-        finally: SPEEDTEST_LAST.labels(reason=reason).set(time.time()); SPEEDTEST_TRIGGER.labels(reason=reason).inc()
+        finally: SPEEDTEST_LAST.labels(reason=reason).set(time.time()); SPEEDTEST_TRIGGER.labels(reason=reason).inc(); IN_PROGRESS.labels(job_name="local-provider", region="local").set(0)
 
 def load_config(path: str) -> dict[str, Any]:
     with open(path, encoding="utf-8") as handle: config = yaml.safe_load(handle) or {}

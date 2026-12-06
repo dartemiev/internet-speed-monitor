@@ -1,0 +1,20 @@
+[Unit]
+Description=Net Probe Internet Monitor dashboard display
+After=network-online.target internet-speed-monitor.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=net-probe-display
+Group=net-probe-display
+SupplementaryGroups=i2c
+WorkingDirectory=/opt/net-probe-display
+EnvironmentFile=/etc/default/net-probe-display
+ExecStart=/opt/net-probe-display/.venv/bin/python /opt/net-probe-display/app/display.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
