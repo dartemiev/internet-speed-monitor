@@ -9,6 +9,8 @@ This is the software behind a small physical Internet speed monitor (Raspberry P
 - [The 100 Mbps Mystery: Every Conclusion Was Wrong](https://blog.artemiev.org/the-100-mbps-mystery/) - why continuous measurements were needed in the first place.
 - [I Just Wanted to Know Why My Internet Was Slow. I Ended Up Building a Device to Monitor It.](https://blog.artemiev.org/building-a-physical-internet-speed-monitor/) - the hardware, display and Grafana side of the build.
 
+The 3D-printable case (STL files, print settings and screws) is on [Printables](https://www.printables.com/model/1944596-internet-speed-monitor-enclosure-raspberry-pi-zero).
+
 ## OLED display
 
 The [`display/`](display/) folder holds the companion service that shows ping, download and upload on the device's 1.3-inch I²C OLED. See [display/README.md](display/README.md) for wiring and installation.
